@@ -10,7 +10,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
+import lombok.extern.slf4j.Slf4j;
+
 @Service
+@Slf4j
 public class UserEventPublisher {
 
   @Autowired
@@ -24,9 +27,9 @@ public class UserEventPublisher {
     try {
       String payload = objectMapper.writeValueAsString(event);
       rabbitTemplate.convertAndSend(RabbitMQConfig.USER_REGISTERED_QUEUE, payload);
-      System.out.println("Publish: " + event.getEmail());
+      log.info("Publish user registered event: {}", event.getEmail());
     } catch (Exception e) {
-      System.err.println("Gagal publish user registered event: " + e.getMessage());
+      log.error("Gagal publish user registered event: {}", e.getMessage());
     }
   }
 }

@@ -15,7 +15,10 @@ import com.angga.auth.messaging.UserEventPublisher;
 import com.angga.auth.repository.UserRepository;
 import com.angga.auth.util.JwtUtil;
 
+import lombok.extern.slf4j.Slf4j;
+
 @Service
+@Slf4j
 public class AuthService {
 
   public static final String DEFAULT_ROLE = "pelanggan";
@@ -32,10 +35,15 @@ public class AuthService {
   private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
   public AuthResponse register(RegisterRequest request) {
+    log.info("Registrasi user baru: {}", request.getUsername());
+
     if (userRepository.findByUsername(request.getUsername()).isPresent()) {
+      log.warn("Registrasi gagal, username sudah dipakai: {}", request.getUsername());
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Username sudah dipakai");
     }
+
     if (userRepository.findByEmail(request.getEmail()).isPresent()) {
+      log.warn("Registrasi gagal, email sudah dipakai: {}", request.getEmail());
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Email sudah dipakai");
     }
 
@@ -54,17 +62,26 @@ public class AuthService {
         request.getAlamat(),
         request.getJenis_kelamin()));
 
+    log.info("User berhasil terdaftar: {}", user.getUsername());
     return new AuthResponse(jwtUtil.generateToken(user), user.getUsername(), user.getEmail(), user.getRole());
   }
 
   public AuthResponse login(LoginRequest request) {
+    log.info("Login user: {}", request.getUsername());
+
     User user = userRepository.findByUsername(request.getUsername())
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Username atau password salah"));
+        .orElseThrow(() -> {
+          log.warn("Login gagal, user tidak ditemukan: {}", request.getUsername());
+          return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Username atau password salah");
+        });
 
     if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+      log.warn("Login gagal, password salah untuk user: {}", request.getUsername());
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Username atau password salah");
     }
 
+    log.info("Login berhasil: {}", user.getUsername());
     return new AuthResponse(jwtUtil.generateToken(user), user.getUsername(), user.getEmail(), user.getRole());
   }
+
 }
