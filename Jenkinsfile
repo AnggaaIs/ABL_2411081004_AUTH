@@ -52,7 +52,7 @@ pipeline {
 
     stage('Build') {
       steps {
-        bat '.\mvnw.cmd -B clean package -DskipTests'
+        bat '.\\mvnw.cmd -B clean package -DskipTests'
         archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
       }
     }
@@ -60,7 +60,7 @@ pipeline {
     stage('Test') {
       when { expression { params.RUN_TESTS } }
       steps {
-        bat '.\mvnw.cmd -B test'
+        bat '.\\mvnw.cmd -B test'
       }
     }
 
