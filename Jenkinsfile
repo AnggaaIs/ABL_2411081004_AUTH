@@ -4,6 +4,7 @@ pipeline {
     timestamps()
     timeout(time: 30, unit: 'MINUTES')
     disableConcurrentBuilds()
+    skipDefaultCheckout()
     buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '5'))
   }
   parameters {
@@ -11,7 +12,6 @@ pipeline {
     booleanParam(name: 'SKIP_DEPLOY', defaultValue: false, description: 'Hanya build image, jangan deploy container.')
   }
   environment {
-    SERVICE = 'auth'
     COMPOSE_SVC = 'auth-service'
     IMAGE = 'abl_project-copy-auth-service'
     APP_PORT = '8084'
@@ -25,32 +25,29 @@ pipeline {
       steps {
         cleanWs()
         checkout scm
-        echo "Commit ${env.GIT_COMMIT} pada branch ${env.BRANCH_NAME ?: 'main'}"
       }
     }
-    stage('Tool check') {
-      steps {
-        bat 'git --version'
-        bat 'java -version'
-        bat 'docker version --format "{{.Server.Version}}"'
-      }
-    }
-    stage('Build & Test') {
+    stage('Build') {
       steps {
         bat '.\\mvnw.cmd -B clean package -DskipTests'
-        archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
-        script { if (params.RUN_TESTS) bat '.\\mvnw.cmd -B test' }
+      }
+    }
+    stage('Test') {
+      when { expression { params.RUN_TESTS } }
+      steps {
+        bat '.\\mvnw.cmd -B test'
       }
     }
     stage('Docker image') {
       steps {
-        bat 'docker build -t %IMAGE% --label "org.opencontainers.image.revision=%GIT_COMMIT%" .'
-        powershell 'docker image inspect $env:IMAGE --format "{{.Id}} {{.Created}}"'
+        bat 'docker build -t %IMAGE% .'
       }
     }
     stage('Deploy') {
       when { expression { !params.SKIP_DEPLOY } }
-      steps { bat 'docker compose -f "%COMPOSE_FILE%" up -d --no-build --no-deps %COMPOSE_SVC%' }
+      steps {
+        bat 'docker compose -f "%COMPOSE_FILE%" up -d --no-build --no-deps %COMPOSE_SVC%'
+      }
     }
     stage('Health check') {
       when { expression { !params.SKIP_DEPLOY } }
@@ -58,25 +55,22 @@ pipeline {
         powershell '''
           $svc = $env:COMPOSE_SVC
           $url = "http://127.0.0.1:$env:APP_PORT$env:HEALTH_PATH"
-          $allow = $env:EXPECT_CODES -split ','
           for ($i = 0; $i -lt 50; $i++) {
             $code = & docker exec $svc curl -s -o /dev/null -w "%{http_code}" $url 2>$null
-            if ($allow -contains "$code") {
-              Write-Host "$svc sehat (HTTP $code) pada $url"
+            if ($env:EXPECT_CODES.Split(',') -contains $code) {
+              Write-Host "$svc sehat (HTTP $code)"
               exit 0
             }
-            Start-Sleep -Seconds 3
+            Start-Sleep 3
           }
-          Write-Host "Health check gagal: HTTP $code pada $url"
           & docker logs --tail 80 $svc 2>&1 | Out-Host
-          exit 1
+          throw "Health check gagal: HTTP $code pada $url"
         '''
       }
     }
   }
   post {
     always { junit allowEmptyResults: true, testResults: '**/target/surefire-reports/*.xml' }
-    failure { powershell '& docker logs --tail 80 $env:COMPOSE_SVC 2>&1 | Out-Host; exit 0' }
     cleanup { cleanWs() }
   }
 }
